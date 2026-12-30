@@ -1,0 +1,412 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isQpkOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'popkein2@gmail.com';
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'countryCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'countryCode', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4
+        && data.countryCode.matches('^[A-Z]{2,4}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUploadKind(kind) {
+      return kind in [
+        'trailer',
+        'agasobanuye',
+        'reel',
+        'music_video',
+        'music_audio',
+        'gaming',
+        'sports_player',
+        'news'
+      ];
+    }
+
+    function isValidUploadedMedia(data, uploadId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'creatorName', 'kind', 'title', 'category', 'year',
+          'description', 'thumbnailUrl', 'mediaUrl', 'downloadUrl', 'qualityBadge',
+          'duration', 'videoType', 'artistName', 'albumName', 'translatorName',
+          'movieAddress', 'visibility', 'reelFilter', 'reelSpeed', 'reelOverlayText',
+          'reelSoundTitle', 'reelMirrored', 'reelRotationDeg', 'reelTrimStart',
+          'reelTrimEnd', 'reelAllowComments', 'reelAllowReposts', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'creatorName', 'kind', 'title', 'category', 'year',
+          'description', 'thumbnailUrl', 'mediaUrl', 'downloadUrl', 'qualityBadge',
+          'duration', 'videoType', 'artistName', 'albumName', 'translatorName',
+          'movieAddress', 'visibility', 'reelFilter', 'reelSpeed', 'reelOverlayText',
+          'reelSoundTitle', 'reelMirrored', 'reelRotationDeg', 'reelTrimStart',
+          'reelTrimEnd', 'reelAllowComments', 'reelAllowReposts', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == uploadId && isValidId(data.id)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 64
+        && data.kind is string && isValidUploadKind(data.kind)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
+        && data.year is string && data.year.size() == 4 && data.year.matches('^[0-9]{4}$')
+        && data.description is string && data.description.size() <= 1000
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() <= 2000
+        && data.mediaUrl is string && data.mediaUrl.size() <= 2000
+        && data.downloadUrl is string && data.downloadUrl.size() <= 2000
+        && data.qualityBadge is string && data.qualityBadge.size() <= 32
+        && data.duration is string && data.duration.size() <= 16
+        && data.videoType is string && data.videoType in ['Filme gusa', 'Serie gusa']
+        && data.artistName is string && data.artistName.size() <= 80
+        && data.albumName is string && data.albumName.size() <= 80
+        && data.translatorName is string && data.translatorName.size() <= 80
+        && data.movieAddress is string && data.movieAddress.size() <= 500
+        && data.visibility is string && data.visibility in ['public', 'friends']
+        && data.reelFilter is string && data.reelFilter.size() <= 32
+        && data.reelSpeed is number && data.reelSpeed >= 0.25 && data.reelSpeed <= 4
+        && data.reelOverlayText is string && data.reelOverlayText.size() <= 100
+        && data.reelSoundTitle is string && data.reelSoundTitle.size() <= 100
+        && data.reelMirrored is bool
+        && data.reelRotationDeg is number && data.reelRotationDeg >= 0 && data.reelRotationDeg <= 270
+        && data.reelTrimStart is number && data.reelTrimStart >= 0 && data.reelTrimStart <= 36000
+        && data.reelTrimEnd is number && data.reelTrimEnd >= 0 && data.reelTrimEnd <= 36000
+        && data.reelAllowComments is bool
+        && data.reelAllowReposts is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isParentUploadOwner(uploadId) {
+      return exists(/databases/$(database)/documents/uploads/$(uploadId))
+        && get(/databases/$(database)/documents/uploads/$(uploadId)).data.ownerId == request.auth.uid;
+    }
+
+    function isParentUploadReadable(uploadId) {
+      return exists(/databases/$(database)/documents/uploads/$(uploadId))
+        && (
+          get(/databases/$(database)/documents/uploads/$(uploadId)).data.visibility == 'public'
+          || (isSignedIn() && get(/databases/$(database)/documents/uploads/$(uploadId)).data.ownerId == request.auth.uid)
+        );
+    }
+
+    function isValidUploadedEpisode(data, uploadId, episodeId) {
+      return data.keys().hasAll([
+          'id', 'uploadId', 'ownerId', 'label', 'title', 'quality', 'mediaUrl', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uploadId', 'ownerId', 'label', 'title', 'quality', 'mediaUrl', 'createdAt'
+        ])
+        && data.id is string && data.id == episodeId && isValidId(data.id)
+        && data.uploadId is string && data.uploadId == uploadId && isValidId(data.uploadId)
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 32
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.quality is string && data.quality.size() >= 1 && data.quality.size() <= 24
+        && data.mediaUrl is string && data.mediaUrl.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'countryCode', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /uploads/{uploadId} {
+      allow get: if isValidId(uploadId)
+        && (existing().visibility == 'public' || (isSignedIn() && existing().ownerId == request.auth.uid));
+
+      allow list: if resource.data.visibility == 'public'
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isValidId(uploadId)
+        && isVerifiedUser()
+        && incoming().ownerId == request.auth.uid
+        && isValidUploadedMedia(incoming(), uploadId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(uploadId)
+        && (isQpkOwner() || (isVerifiedUser() && existing().ownerId == request.auth.uid))
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidUploadedMedia(incoming(), uploadId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'description', 'thumbnailUrl', 'mediaUrl', 'downloadUrl',
+          'qualityBadge', 'duration', 'visibility', 'videoType', 'artistName', 'albumName',
+          'translatorName', 'movieAddress', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(uploadId)
+        && (isQpkOwner() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
+
+      match /episodes/{episodeId} {
+        allow get: if isValidId(uploadId)
+          && isValidId(episodeId)
+          && isParentUploadReadable(uploadId);
+
+        allow list: if isParentUploadReadable(uploadId)
+          || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+        allow create: if isValidId(uploadId)
+          && isValidId(episodeId)
+          && isVerifiedUser()
+          && isValidUploadedEpisode(incoming(), uploadId, episodeId)
+          && (isQpkOwner() || isParentUploadOwner(uploadId))
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isValidId(uploadId)
+          && isValidId(episodeId)
+          && (isQpkOwner() || (isVerifiedUser() && isParentUploadOwner(uploadId)));
+      }
+    }
+
+    match /appSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if false;
+      allow create, update: if isValidId(settingId)
+        && isQpkOwner()
+        && incoming().keys().hasOnly([
+          'id', 'systemTheme', 'generalSyncMinutes', 'agasobanuyeSyncHours',
+          'permanentCatalog', 'watermarkEnabled', 'updatedAt'
+        ])
+        && incoming().id == settingId
+        && incoming().systemTheme == 'cyberpunk-green'
+        && incoming().generalSyncMinutes is int
+        && incoming().generalSyncMinutes >= 5 && incoming().generalSyncMinutes <= 1440
+        && incoming().agasobanuyeSyncHours is int
+        && incoming().agasobanuyeSyncHours >= 1 && incoming().agasobanuyeSyncHours <= 24
+        && incoming().permanentCatalog is bool
+        && incoming().watermarkEnabled is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /catalogSyncFeeds/{feedId} {
+      allow get, list: if isQpkOwner();
+      allow create, update: if isValidId(feedId)
+        && isQpkOwner()
+        && incoming().keys().hasOnly(['id', 'label', 'kind', 'url', 'enabled', 'createdAt'])
+        && incoming().id == feedId
+        && incoming().label is string && incoming().label.size() >= 1 && incoming().label.size() <= 120
+        && incoming().kind in ['trailer', 'agasobanuye', 'reel', 'music_video', 'music_audio', 'gaming', 'sports_player']
+        && incoming().url is string && incoming().url.size() >= 8 && incoming().url.size() <= 2000
+        && incoming().url.matches('^https://.*')
+        && incoming().enabled is bool
+        && incoming().createdAt is timestamp;
+      allow delete: if isValidId(feedId) && isQpkOwner();
+    }
+
+    match /shortLinks/{code} {
+      allow get: if isValidId(code) && isSignedIn();
+      allow list: if isQpkOwner();
+      allow create, update: if isValidId(code)
+        && isQpkOwner()
+        && incoming().keys().hasOnly(['id', 'code', 'targetUrl', 'mediaId', 'title', 'clicks', 'createdAt'])
+        && incoming().code == code
+        && incoming().targetUrl is string && incoming().targetUrl.size() >= 1 && incoming().targetUrl.size() <= 2000
+        && (incoming().targetUrl.matches('^/[^/].*') || incoming().targetUrl.matches('^https://.*'))
+        && incoming().clicks is int && incoming().clicks >= 0
+        && incoming().createdAt is timestamp;
+      allow delete: if isValidId(code) && isQpkOwner();
+    }
+
+    function isValidMarketProduct(data, productId) {
+      return data.keys().hasAll([
+          'id', 'sellerId', 'sellerName', 'sellerAvatar', 'title', 'category',
+          'description', 'location', 'price', 'currency', 'images', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'sellerId', 'sellerName', 'sellerAvatar', 'title', 'category',
+          'description', 'location', 'price', 'currency', 'images', 'status',
+          'contactNote', 'sellerVerified', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == productId && isValidId(data.id)
+        && data.sellerId is string && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 64
+        && data.sellerAvatar is string && data.sellerAvatar.size() <= 2000
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1500
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && data.price is number && data.price >= 0 && data.price <= 10000000000
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8
+        && data.images is list && data.images.size() <= 6
+        && (!('contactNote' in data) || (data.contactNote is string && data.contactNote.size() <= 240))
+        && (!('sellerVerified' in data) || data.sellerVerified is bool)
+        && data.status is string && data.status in ['available', 'sold']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketInquiry(data, inquiryId) {
+      return data.keys().hasAll([
+          'id', 'productId', 'sellerId', 'buyerId', 'senderId', 'senderName', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'productId', 'sellerId', 'buyerId', 'senderId', 'senderName', 'text', 'createdAt'
+        ])
+        && data.id is string && data.id == inquiryId && isValidId(data.id)
+        && data.productId is string && isValidId(data.productId)
+        && data.sellerId is string && isValidId(data.sellerId)
+        && data.buyerId is string && isValidId(data.buyerId)
+        && data.buyerId != data.sellerId
+        && data.senderId is string && isValidId(data.senderId) && data.senderId == request.auth.uid
+        && (data.senderId == data.buyerId || data.senderId == data.sellerId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 64
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    match /marketProducts/{productId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isValidId(productId)
+        && isVerifiedUser()
+        && incoming().sellerId == request.auth.uid
+        && isValidMarketProduct(incoming(), productId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(productId)
+        && isVerifiedUser()
+        && (existing().sellerId == request.auth.uid || isQpkOwner())
+        && incoming().sellerId == existing().sellerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidMarketProduct(incoming(), productId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'description', 'location', 'price', 'currency', 'images', 'contactNote', 'sellerVerified', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(productId)
+        && isVerifiedUser()
+        && (existing().sellerId == request.auth.uid || isQpkOwner());
+    }
+
+    match /marketInquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId)
+        && isSignedIn()
+        && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid);
+
+      allow create: if isValidId(inquiryId)
+        && isVerifiedUser()
+        && isValidMarketInquiry(incoming(), inquiryId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    function isValidCallSignal(data, signalId) {
+      return data.keys().hasAll([
+          'id', 'callId', 'callKind', 'type', 'fromUserId', 'toUserId', 'fromName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'callId', 'callKind', 'type', 'fromUserId', 'toUserId', 'fromName',
+          'fromAvatar', 'fromAppId', 'groupId', 'groupName', 'sdpType', 'sdp',
+          'candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt'
+        ])
+        && data.id is string && data.id == signalId && isValidId(data.id)
+        && data.callId is string && isValidId(data.callId)
+        && data.callKind is string && data.callKind in ['audio', 'video']
+        && data.type is string && data.type in ['offer', 'answer', 'ice', 'ringing', 'decline', 'hangup']
+        && data.fromUserId is string && isValidId(data.fromUserId) && data.fromUserId == request.auth.uid
+        && data.toUserId is string && isValidId(data.toUserId) && data.toUserId != data.fromUserId
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 64
+        && (!('fromAvatar' in data) || (data.fromAvatar is string && data.fromAvatar.size() <= 2000))
+        && (!('fromAppId' in data) || (data.fromAppId is string && data.fromAppId.size() <= 128))
+        && (!('groupId' in data) || (data.groupId is string && data.groupId.size() <= 128))
+        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 100))
+        && (!('sdpType' in data) || (data.sdpType is string && data.sdpType in ['offer', 'answer', 'pranswer', 'rollback']))
+        && (!('sdp' in data) || (data.sdp is string && data.sdp.size() <= 65000))
+        && (!('candidate' in data) || (data.candidate is string && data.candidate.size() <= 2048))
+        && (!('sdpMid' in data) || (data.sdpMid is string && data.sdpMid.size() <= 64))
+        && (!('sdpMLineIndex' in data) || (data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 32))
+        && data.createdAt is timestamp;
+    }
+
+    match /callSignals/{signalId} {
+      allow get: if isValidId(signalId)
+        && isSignedIn()
+        && (existing().toUserId == request.auth.uid || existing().fromUserId == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && resource.data.toUserId == request.auth.uid;
+
+      allow create: if isValidId(signalId)
+        && isSignedIn()
+        && isValidCallSignal(incoming(), signalId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(signalId)
+        && isSignedIn()
+        && (existing().toUserId == request.auth.uid || existing().fromUserId == request.auth.uid);
+    }
+  }
+}
